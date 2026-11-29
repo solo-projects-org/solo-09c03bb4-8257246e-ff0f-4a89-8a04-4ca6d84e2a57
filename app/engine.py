@@ -184,15 +184,7 @@ SCAN_CHUNK = 512
 def _load_chunk(
     conn: sqlite3.Connection, lo: int, hi: int
 ) -> dict[int, dict[str, float]]:
-    rows = conn.execute(
-        "SELECT cycle, phase, value FROM readings "
-        "WHERE cycle BETWEEN ? AND ?",
-        (lo, hi),
-    ).fetchall()
-    grouped: dict[int, dict[str, float]] = {}
-    for row in rows:
-        grouped.setdefault(row["cycle"], {})[row["phase"]] = row["value"]
-    return {c: v for c, v in grouped.items() if len(v) == 3}
+    return Store.readings_in_range(conn, lo, hi)
 
 
 def _scan_left(
@@ -266,23 +258,13 @@ def _boundary_scan(
 def _fetch_old_values(
     conn: sqlite3.Connection, cycles: Iterable[int]
 ) -> dict[int, dict[str, float]]:
-    """Values currently stored for the listed cycles (complete readings only)."""
-    wanted = list(cycles)
-    result: dict[int, dict[str, float]] = {}
-    for start in range(0, len(wanted), 500):
-        chunk = wanted[start:start + 500]
-        placeholders = ",".join("?" * len(chunk))
-        rows = conn.execute(
-            f"SELECT cycle, phase, value FROM readings WHERE cycle IN ({placeholders})",
-            chunk,
-        ).fetchall()
-        grouped: dict[int, dict[str, float]] = {}
-        for row in rows:
-            grouped.setdefault(row["cycle"], {})[row["phase"]] = row["value"]
-        for cycle, values in grouped.items():
-            if len(values) == 3:
-                result[cycle] = values
-    return result
+    """Values currently stored for the listed cycles (complete readings only).
+
+    Merges both storage formats: a cycle with a v2 row or with all three
+    legacy phase rows counts as a complete prior reading; a legacy cycle
+    missing phases counts as absent (its cycle number is a gap).
+    """
+    return Store.readings_for_cycles(conn, cycles)
 
 
 def _replace_events(
@@ -413,16 +395,13 @@ def query_events(store: Store, start_cycle: int, end_cycle: int) -> tuple[list[d
 
 def get_stats(store: Store, feeder: str) -> tuple[dict, int]:
     def work(conn: sqlite3.Connection) -> dict:
-        row = conn.execute(
-            "SELECT COUNT(DISTINCT cycle) AS n, MIN(cycle) AS lo, MAX(cycle) AS hi "
-            "FROM readings"
-        ).fetchone()
+        count, lo, hi = Store.reading_stats(conn)
         events = conn.execute("SELECT COUNT(*) AS n FROM events").fetchone()["n"]
         return {
             "feeder": feeder,
-            "reading_count": row["n"],
-            "cycle_min": row["lo"],
-            "cycle_max": row["hi"],
+            "reading_count": count,
+            "cycle_min": lo,
+            "cycle_max": hi,
             "event_count": events,
         }
 
