@@ -1,0 +1,16 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: voltage-sag-api:local
+    ports:
+      - "${SAG_PORT:-8000}:8000"
+    environment:
+      SAG_DATA_DIR: /data
+    volumes:
+      - sag-data:/data
+    restart: unless-stopped
+
+volumes:
+  sag-data:
